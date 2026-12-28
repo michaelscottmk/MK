@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VietVoice Studio — Edge TTS</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f5f4;--card:#fff;--ink:#14211f;--line:#cfd8d6;--acc:#0f766e;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1716;--card:#162221;--ink:#e8efed;--line:#2a3a38;--acc:#5eead4;--on:#06211d}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:24px 20px}
+textarea{box-sizing:border-box;width:100%;min-height:240px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);font:inherit;font-size:17px;resize:vertical}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0;align-items:center}
+button,.pick{border:1px solid var(--line);border-radius:999px;padding:10px 18px;background:var(--card);color:var(--ink);font:inherit;cursor:pointer}
+.pick:has(:checked),#play{background:var(--acc);color:var(--on);border-color:var(--acc);font-weight:600}
+button:disabled{opacity:.6;cursor:not-allowed}
+audio{width:100%;margin-top:10px;display:none}
+#msg{min-height:24px;font-size:14px;opacity:.85}
+</style>
+</head>
+<body>
+<main>
+  <h1>VietVoice Studio</h1>
+  <textarea id="text" placeholder="Dán văn bản tiếng Việt vào đây…">Xin chào, đây là giọng đọc thử từ Microsoft Edge TTS. Chúc bạn một ngày làm việc thật hiệu quả và tràn đầy năng lượng!</textarea>
+
+  <div class="row">
+    <label class="pick"><input type="radio" name="v" value="vi-VN-HoaiMyNeural" checked> Nữ (Hoài My - Truyền cảm)</label>
+    <label class="pick"><input type="radio" name="v" value="vi-VN-NamMinhNeural"> Nam (Nam Minh - Trầm ấm)</label>
+  </div>
+
+  <div class="row">
+    <label>Tốc độ: <input type="range" id="speed" min="-40" max="60" step="5" value="0"> <b id="sv">0%</b></label>
+    <label style="margin-left:16px">Cao độ: <input type="range" id="pitch" min="-20" max="20" step="2" value="0"> <b id="pv">0Hz</b></label>
+  </div>
+
+  <div class="row">
+    <button id="play">Tạo & Đọc ngay</button>
+    <button id="download" disabled>Tải MP3</button>
+    <button id="clear">Xóa trắng</button>
+  </div>
+
+  <audio id="player" controls></audio>
+  <div id="msg" role="status"></div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const API_URL = 'http://127.0.0.1:8000/api/tts';
+let currentBlobUrl = null;
+
+const say = m => $('msg').textContent = m;
+const fmt = (v, unit) => (v >= 0 ? `+${v}${unit}` : `${v}${unit}`);
+
+$('speed').oninput = e => $('sv').textContent = fmt(+e.target.value, '%');
+$('pitch').oninput = e => $('pv').textContent = fmt(+e.target.value, 'Hz');
+
+$('play').onclick = async () => {
+  const text = $('text').value.trim();
+  if (!text) return say('Hãy nhập văn bản cần đọc.');
+
+  const voice = document.querySelector('[name=v]:checked').value;
+  const rate = fmt(+$('speed').value, '%');
+  const pitch = fmt(+$('pitch').value, 'Hz');
+
+  $('play').disabled = true;
+  $('download').disabled = true;
+  say('Đang tạo giọng nói mượt mà...');
+
+  try {
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, voice, rate, pitch })
+    });
+
+    if (!res.ok) throw new Error('Lỗi kết nối tới server.py');
+
+    const blob = await res.blob();
+    if (currentBlobUrl) URL.revokeObjectURL(currentBlobUrl);
+    currentBlobUrl = URL.createObjectURL(blob);
+
+    const player = $('player');
+    player.src = currentBlobUrl;
+    player.style.display = 'block';
+    await player.play();
+
+    $('download').disabled = false;
+    say('Đang phát!');
+  } catch (err) {
+    say('Không gọi được server.py. Hãy đảm bảo bạn đã chạy uvicorn trên terminal.');
+  } finally {
+    $('play').disabled = false;
+  }
+};
+
+$('download').onclick = () => {
+  if (!currentBlobUrl) return;
+  const a = document.createElement('a');
+  a.href = currentBlobUrl;
+  a.download = 'vietvoice.mp3';
+  a.click();
+};
+
+$('clear').onclick = () => {
+  $('text').value = '';
+  const player = $('player');
+  player.pause();
+  player.style.display = 'none';
+  $('download').disabled = true;
+  say('');
+};
+</script>
+</body>
+</html>
