@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>VietVoice Studio</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f5f4;--card:#fff;--ink:#14211f;--line:#cfd8d6;--acc:#0f766e;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1716;--card:#162221;--ink:#e8efed;--line:#2a3a38;--acc:#5eead4;--on:#06211d}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:20px}
+textarea{box-sizing:border-box;width:100%;min-height:260px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);font:inherit;font-size:18px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;align-items:center}
+button,.pick{border:1px solid var(--line);border-radius:999px;padding:10px 18px;background:var(--card);color:var(--ink);font:inherit;cursor:pointer}
+.pick:has(:checked),#play{background:var(--acc);color:var(--on);border-color:var(--acc)}
+#msg{min-height:24px}
+</style></head><body><main>
+<h1>VietVoice Studio</h1>
+<textarea id="text" placeholder="Dán văn bản tiếng Việt vào đây…">Xin chào, đây là giọng đọc thử. Chúc bạn một ngày làm việc thật hiệu quả.</textarea>
+<div class="row">
+<label class="pick"><input type="radio" name="v" value="bac" checked> Nữ miền Bắc</label>
+<label class="pick"><input type="radio" name="v" value="nam"> Nữ miền Nam</label>
+</div>
+<label class="row">Tốc độ <input type="range" id="speed" min="0.6" max="1.6" step="0.1" value="1"> <b id="sv">1.0x</b></label>
+<div class="row"><button id="play">Đọc ngay</button><button id="pause">Tạm dừng</button><button id="stop">Dừng</button><button id="clear">Xóa trắng</button></div>
+<div id="msg" role="status"></div>
+</main>
+<script>
+const $=id=>document.getElementById(id), synth=window.speechSynthesis;
+const audio=new Audio();
+let parts=[], i=0, run=0, voice='bac', paused=false, keep;
+const say=m=>$('msg').textContent=m;
+const split=t=>(t.match(/[^.!?…;:\n]+[.!?…;:]*/g)||[]).flatMap(s=>s.trim().match(/.{1,180}(\s|$)|\S{1,180}/g)||[]).map(s=>s.trim()).filter(s=>/[\p{L}\p{N}]/u.test(s));
+synth?.getVoices();
+function halt(){run++;audio.pause();synth?.cancel();}
+function next(){
+  const id=++run;
+  if(i>=parts.length){say('Đã đọc xong.');paused=false;return;}
+  say(`Đang đọc đoạn ${i+1}/${parts.length}`);
+  const done=()=>{if(id===run){i++;next();}};
+  const fail=m=>{if(id===run){run++;say(m);}};
+  const rate=+$('speed').value;
+  if(voice==='bac'){
+    audio.src='https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=vi&q='+encodeURIComponent(parts[i]);
+    audio.playbackRate=rate;
+    audio.onended=done;
+    const err='Không tải được giọng miền Bắc. Kiểm tra mạng, hoặc Google đang chặn: thử lại sau ít phút.';
+    audio.onerror=()=>fail(err);
+    audio.play().catch(()=>fail(err));
+  }else{
+    if(!synth)return fail('Trình duyệt không hỗ trợ giọng đọc.');
+    const list=synth.getVoices().filter(v=>v.lang.toLowerCase().startsWith('vi'));
+    const v=list.find(v=>/hoaimy/i.test(v.name))||list[0];
+    if(!v)return fail('Chưa thấy giọng tiếng Việt. Hãy mở bằng Edge, đợi vài giây rồi bấm lại.');
+    keep=new SpeechSynthesisUtterance(parts[i]);
+    keep.voice=v;keep.lang=v.lang;keep.rate=rate;
+    keep.onend=done;
+    keep.onerror=()=>fail('Edge không đọc được giọng này. Hãy kiểm tra mạng rồi bấm lại.');
+    synth.speak(keep);
+  }
+}
+$('play').onclick=()=>{halt();parts=split($('text').value);if(!parts.length)return say('Hãy nhập văn bản cần đọc.');voice=document.querySelector('[name=v]:checked').value;i=0;paused=false;$('pause').textContent='Tạm dừng';next();};
+$('pause').onclick=()=>{
+  if(!parts.length||i>=parts.length)return;
+  paused=!paused;$('pause').textContent=paused?'Đọc tiếp':'Tạm dừng';
+  if(paused){halt();say('Đã tạm dừng.');}else next();
+};
+$('stop').onclick=()=>{halt();i=0;parts=[];paused=false;$('pause').textContent='Tạm dừng';say('Đã dừng.');};
+$('clear').onclick=()=>{$('stop').onclick();$('text').value='';};
+$('speed').oninput=e=>{$('sv').textContent=(+e.target.value).toFixed(1)+'x';audio.playbackRate=+e.target.value;};
+</script></body></html>
