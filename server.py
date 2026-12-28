@@ -13,7 +13,7 @@ class TTSRequest(BaseModel):
     voice: str = "vi-VN-HoaiMyNeural"
     rate: str = "+0%"
     pitch: str = "+0Hz"
-    provider: str = "edge"  # "edge" hoặc "elevenlabs"
+    provider: str = "edge"  # "edge" hoặc "viettel"
 
 @app.post("/api/tts")
 async def text_to_speech(req: TTSRequest):
@@ -21,29 +21,36 @@ async def text_to_speech(req: TTSRequest):
     if not text:
         raise HTTPException(status_code=400, detail="Văn bản trống.")
 
-    # Nếu dùng ElevenLabs
-    if req.provider == "elevenlabs":
-        api_key = os.getenv("ELEVENLABS_API_KEY", "")
-        if not api_key:
-            raise HTTPException(status_code=400, detail="Chưa cấu hình ELEVENLABS_API_KEY trên Render.")
-        url = f"https://api.elevenlabs.io/v1/text-to-speech/{req.voice}"
+    # Nếu chọn giọng Viettel AI (Miền Bắc)
+    if req.provider == "viettel":
+        token = os.getenv("VIETTEL_AI_TOKEN", "")
+        if not token:
+            raise HTTPException(status_code=400, detail="Chưa cấu hình VIETTEL_AI_TOKEN trên Render.")
+        
+        # Quy đổi tốc độ từ thanh trượt (-40%..+60%) sang chuẩn Viettel (0.8..1.2)
+        try:
+            rate_val = int(req.rate.replace("%", "").replace("+", ""))
+            speed = round(max(0.8, min(1.2, 1.0 + rate_val / 100.0)), 2)
+        except Exception:
+            speed = 1.0
+
+        url = "https://viettelai.vn/tts/speech_synthesis"
         headers = {
-            "xi-api-key": api_key,
+            "accept": "*/*",
             "Content-Type": "application/json",
-            "Accept": "audio/mpeg",
         }
         payload = {
             "text": text,
-            "model_id": "eleven_flash_v2_5",  # Nhanh, mượt, tiết kiệm credit hơn v2
-            "voice_settings": {
-                "stability": 0.5,
-                "similarity_boost": 0.75
-            }
+            "voice": req.voice,
+            "speed": speed,
+            "tts_return_option": 3,  # 3 = định dạng MP3
+            "token": token,
+            "without_filter": False,
         }
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with httpx.AsyncClient(timeout=60) as client:
             r = await client.post(url, headers=headers, json=payload)
             if r.status_code != 200:
-                raise HTTPException(status_code=r.status_code, detail=f"Lỗi ElevenLabs: {r.text}")
+                raise HTTPException(status_code=r.status_code, detail=f"Lỗi Viettel AI: {r.text}")
             return StreamingResponse(io.BytesIO(r.content), media_type="audio/mpeg")
 
     # Mặc định: Edge TTS (Miễn phí không giới hạn)
