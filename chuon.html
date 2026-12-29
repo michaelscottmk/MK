@@ -21,17 +21,51 @@ addEventListener('resize',fit);fit();
 let best=0;try{best=+localStorage.getItem('cct_best')||0}catch(e){}
 let state,y,v,pipes,score,t=0,overAt=0,audio;
 function reset(){state='ready';y=300;v=0;pipes=[];score=0}
-function beep(f,d){try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();
-audio.resume();const o=audio.createOscillator(),a=audio.createGain();o.frequency.value=f;
-a.gain.setValueAtTime(.08,audio.currentTime);a.gain.exponentialRampToValueAtTime(.001,audio.currentTime+d);
-o.connect(a).connect(audio.destination);o.start();o.stop(audio.currentTime+d)}catch(e){}}
+let muted=false;try{muted=localStorage.getItem('cct_mute')==='1'}catch(e){}
+let master,noise,step=0,nextT=0;
+function initAudio(){try{
+ if(!audio){audio=new (window.AudioContext||window.webkitAudioContext)();
+  master=audio.createGain();master.gain.value=muted?0:1;master.connect(audio.destination);
+  noise=audio.createBuffer(1,audio.sampleRate/2,audio.sampleRate);
+  const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  setInterval(music,25)}
+ audio.resume()}catch(e){}}
+function env(src,at,dur,vol){const a=audio.createGain();a.gain.setValueAtTime(vol,at);
+ a.gain.exponentialRampToValueAtTime(.001,at+dur);src.connect(a).connect(master);src.start(at);src.stop(at+dur)}
+function tone(type,f,at,dur,vol,to){const o=audio.createOscillator();o.type=type;o.frequency.setValueAtTime(f,at);
+ if(to)o.frequency.exponentialRampToValueAtTime(to,at+dur);env(o,at,dur,vol)}
+function hiss(at,dur,vol){const n=audio.createBufferSource();n.buffer=noise;env(n,at,dur,vol)}
+// Giai điệu tự soạn, ngũ cung; số là nốt MIDI, 0 là nghỉ
+const LEAD=[72,0,76,79,81,0,79,76, 74,0,76,79,76,0,72,0, 69,0,72,74,76,0,79,76, 74,72,74,76,72,0,0,0,
+ 81,0,81,84,81,79,76,0, 79,0,79,81,79,76,74,0, 72,74,76,79,81,0,84,81, 79,0,74,76,72,0,0,0];
+const BASS=[48,48,45,45,41,41,43,48];
+const hz=m=>440*Math.pow(2,(m-69)/12);
+function music(){
+ if(!audio||state!=='play'){nextT=0;step=0;return}
+ const now=audio.currentTime;if(nextT<now)nextT=now+.05;
+ while(nextT<now+.12){
+  const i=step%64,n=LEAD[i],b=BASS[i>>3];
+  if(n){tone('square',hz(n),nextT,.13,.045);tone('square',hz(n-12),nextT+.07,.08,.018)} // kênh 1, 2
+  if(i%2===0)tone('triangle',hz(b+(i%4?12:0)),nextT,.14,.13); // kênh 3: bass
+  if(i%8===4)hiss(nextT,.09,.06);else if(i%2===0)hiss(nextT,.025,.03); // kênh 4: trống
+  nextT+=.125;step++}}
+function sfx(k){if(!audio)return;const n=audio.currentTime;
+ if(k==='flap'){tone('square',300,n,.11,.07,900);hiss(n,.05,.05)}
+ if(k==='score'){tone('square',988,n,.07,.07);tone('square',1319,n+.07,.18,.07)}
+ if(k==='die'){hiss(n,.2,.15);tone('sawtooth',440,n+.05,.45,.09,60)}}
+function toggleMute(){muted=!muted;initAudio();if(master)master.gain.value=muted?0:1;
+ try{localStorage.setItem('cct_mute',muted?'1':'0')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(audio)document.hidden?audio.suspend():audio.resume()});
 function tap(){
+ initAudio();
  if(state==='over'){if(performance.now()-overAt>500)reset();return}
- state='play';v=-370;beep(520,.07)}
-cv.addEventListener('pointerdown',e=>{e.preventDefault();tap()});
+ state='play';v=-370;sfx('flap')}
+cv.addEventListener('pointerdown',e=>{e.preventDefault();const r=cv.getBoundingClientRect();
+ const x=(e.clientX-r.left)*W/r.width,yy=(e.clientY-r.top)*H/r.height;
+ if(x>W-60&&yy<60)toggleMute();else tap()});
 addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();if(!e.repeat)tap()}});
 
-function end(){state='over';overAt=performance.now();beep(140,.25);
+function end(){state='over';overAt=performance.now();sfx('die');
  if(score>best){best=score;try{localStorage.setItem('cct_best',best)}catch(e){}}}
 
 function update(dt){
@@ -45,7 +79,7 @@ function update(dt){
   pipes.push({x:W+20,top:80+Math.random()*(GROUND-gap-160),gap,done:false});
  for(const p of pipes){
   p.x-=speed*dt;
-  if(!p.done&&p.x+56<90){p.done=true;score++;beep(880,.1)}
+  if(!p.done&&p.x+56<90){p.done=true;score++;sfx('score')}
   if(90+13>p.x&&90-13<p.x+56&&(y-11<p.top||y+11>p.top+p.gap))end();
  }
  pipes=pipes.filter(p=>p.x>-70);
@@ -79,6 +113,7 @@ function draw(){
  if(state==='ready'){text('Chuồn Chuồn Tre',170,32,'#ffe08a');text('Chạm để bay',410,22);text('Kỷ lục: '+best,445,18)}
  else text(score,80,48);
  if(state==='over'){text('Rơi mất rồi!',230,32,'#ffe08a');text('Điểm: '+score+'   Kỷ lục: '+best,275,20);text('Chạm để chơi lại',420,20)}
+ box(W-50,10,40,40,'#12343b');g.font='22px system-ui';g.textAlign='center';g.fillStyle='#fff';g.fillText(muted?'🔇':'🔊',W-30,38);
 }
 let last=performance.now();
 function loop(now){const dt=Math.min((now-last)/1000,.033);last=now;update(dt);draw();requestAnimationFrame(loop)}
