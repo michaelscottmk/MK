@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Chuồn Chuồn Tre</title>
+<style>
+html,body{margin:0;height:100%;background:#12343b;overflow:hidden}
+body{display:flex;align-items:center;justify-content:center}
+canvas{touch-action:none;-webkit-user-select:none;user-select:none;max-width:100%;max-height:100%}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Game Chuồn Chuồn Tre: chạm hoặc bấm phím cách để bay"></canvas>
+<script>
+const W=360,H=640,GROUND=570,cv=document.getElementById('c'),g=cv.getContext('2d');
+function fit(){const s=Math.min(innerWidth/W,innerHeight/H),d=devicePixelRatio||1;
+cv.style.width=W*s+'px';cv.style.height=H*s+'px';cv.width=W*s*d;cv.height=H*s*d;g.setTransform(s*d,0,0,s*d,0,0)}
+addEventListener('resize',fit);fit();
+
+let best=0;try{best=+localStorage.getItem('cct_best')||0}catch(e){}
+let state,y,v,pipes,score,t=0,overAt=0,audio;
+function reset(){state='ready';y=300;v=0;pipes=[];score=0}
+function beep(f,d){try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();
+audio.resume();const o=audio.createOscillator(),a=audio.createGain();o.frequency.value=f;
+a.gain.setValueAtTime(.08,audio.currentTime);a.gain.exponentialRampToValueAtTime(.001,audio.currentTime+d);
+o.connect(a).connect(audio.destination);o.start();o.stop(audio.currentTime+d)}catch(e){}}
+function tap(){
+ if(state==='over'){if(performance.now()-overAt>500)reset();return}
+ state='play';v=-370;beep(520,.07)}
+cv.addEventListener('pointerdown',e=>{e.preventDefault();tap()});
+addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();if(!e.repeat)tap()}});
+
+function end(){state='over';overAt=performance.now();beep(140,.25);
+ if(score>best){best=score;try{localStorage.setItem('cct_best',best)}catch(e){}}}
+
+function update(dt){
+ t+=dt;
+ if(state==='ready'){y=300+Math.sin(t*3)*8;return}
+ v+=1100*dt;y+=v*dt;
+ if(y<12){y=12;v=0}
+ if(state==='over'){y=Math.min(y,GROUND-12);return}
+ const speed=140+Math.min(score*2,60),gap=Math.max(175-score*1.5,140);
+ if(!pipes.length||pipes[pipes.length-1].x<W-210)
+  pipes.push({x:W+20,top:80+Math.random()*(GROUND-gap-160),gap,done:false});
+ for(const p of pipes){
+  p.x-=speed*dt;
+  if(!p.done&&p.x+56<90){p.done=true;score++;beep(880,.1)}
+  if(90+13>p.x&&90-13<p.x+56&&(y-11<p.top||y+11>p.top+p.gap))end();
+ }
+ pipes=pipes.filter(p=>p.x>-70);
+ if(y>GROUND-12)end();
+}
+function box(x,y,w,h,c){g.fillStyle=c;g.fillRect(x,y,w,h)}
+function bamboo(x,y,h){
+ box(x+6,y,44,h,'#5f9e3f');box(x+12,y,9,h,'#8cc55a');box(x+40,y,10,h,'#42752f');
+ for(let k=y+40;k<y+h;k+=54)box(x+3,k,50,6,'#2f5a24')}
+function text(s,y,size,c='#fff'){
+ g.font='800 '+size+'px system-ui,sans-serif';g.textAlign='center';
+ g.lineWidth=5;g.strokeStyle='#12343b';g.lineJoin='round';g.strokeText(s,W/2,y);g.fillStyle=c;g.fillText(s,W/2,y)}
+function draw(){
+ const sky=g.createLinearGradient(0,0,0,GROUND);sky.addColorStop(0,'#4aa8c9');sky.addColorStop(1,'#ffd9a0');
+ box(0,0,W,H,sky);
+ g.fillStyle='#6f9f8a';
+ for(let i=0;i<5;i++){g.beginPath();g.arc(i*130-(t*15%130),GROUND+40,110,Math.PI,0);g.fill()}
+ for(const p of pipes){
+  bamboo(p.x,0,p.top);bamboo(p.x,p.top+p.gap,GROUND-p.top-p.gap);
+  box(p.x,p.top-10,56,10,'#2f5a24');box(p.x,p.top+p.gap,56,10,'#2f5a24')}
+ box(0,GROUND,W,H-GROUND,'#8a5a32');box(0,GROUND,W,14,'#c9a44c');
+ for(let x=-(t*140%40);x<W;x+=40)box(x,GROUND+14,20,8,'#6e4527');
+ g.save();g.translate(90,y);g.rotate(Math.max(-.4,Math.min(v/900,.7)));
+ const flap=Math.sin(t*(state==='over'?0:40))*4;
+ g.fillStyle='#d9a441';g.strokeStyle='#6e4527';g.lineWidth=2;
+ for(const s of [-1,1]){g.beginPath();g.ellipse(s*13,-6+flap*s*.5,17,6,s*.25,0,7);g.fill();g.stroke()}
+ box(-24,0,30,5,'#c0392b');
+ g.fillStyle='#e74c3c';g.beginPath();g.arc(8,2,10,0,7);g.fill();
+ g.fillStyle='#fff';g.beginPath();g.arc(12,-1,4,0,7);g.fill();box(12,-2,3,3,'#12343b');
+ g.restore();
+ if(state==='ready'){text('Chuồn Chuồn Tre',170,32,'#ffe08a');text('Chạm để bay',410,22);text('Kỷ lục: '+best,445,18)}
+ else text(score,80,48);
+ if(state==='over'){text('Rơi mất rồi!',230,32,'#ffe08a');text('Điểm: '+score+'   Kỷ lục: '+best,275,20);text('Chạm để chơi lại',420,20)}
+}
+let last=performance.now();
+function loop(now){const dt=Math.min((now-last)/1000,.033);last=now;update(dt);draw();requestAnimationFrame(loop)}
+reset();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
